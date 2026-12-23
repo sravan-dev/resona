@@ -442,9 +442,19 @@ fn build(app: &adw::Application) {
         // Debug aid: render the window to a PNG and quit, without touching audio routing.
         ctx.ui.window.present();
         let (c, app) = (ctx.clone(), app.clone());
-        glib::timeout_add_local_once(Duration::from_millis(2500), move || {
-            save_snapshot(&c.ui.window, std::path::Path::new(&path));
+        let started = Instant::now();
+        glib::timeout_add_local(Duration::from_millis(2500), move || {
+            // Slow machines may not have drawn the window yet, so try again.
+            match save_snapshot(&c.ui.window, std::path::Path::new(&path)) {
+                Err(e) if started.elapsed() < Duration::from_secs(20) => {
+                    eprintln!("Snapshot not ready: {e}");
+                    return glib::ControlFlow::Continue;
+                }
+                Err(e) => eprintln!("Snapshot failed: {e}"),
+                Ok(()) => {}
+            }
             app.quit();
+            glib::ControlFlow::Break
         });
         return;
     }
@@ -463,12 +473,13 @@ fn build(app: &adw::Application) {
     }
 }
 
-fn save_snapshot(win: &adw::ApplicationWindow, path: &std::path::Path) {
+fn save_snapshot(win: &adw::ApplicationWindow, path: &std::path::Path) -> Result<(), String> {
     let paintable = gtk::WidgetPaintable::new(Some(win));
     let snap = gtk::Snapshot::new();
     paintable.snapshot(&snap, win.width() as f64, win.height() as f64);
-    let (Some(node), Some(renderer)) = (snap.to_node(), win.renderer()) else { return };
-    let _ = renderer.render_texture(node, None).save_to_png(path);
+    let node = snap.to_node().ok_or("the window is still empty")?;
+    let renderer = win.renderer().ok_or("the window has no renderer")?;
+    renderer.render_texture(node, None).save_to_png(path).map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------- signals
