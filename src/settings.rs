@@ -145,6 +145,10 @@ pub fn builtin_presets() -> &'static [(&'static str, [f64; 10])] {
 }
 
 pub fn config_dir() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(dir) = std::env::var_os("APPDATA") {
+        return dir.into();
+    }
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())

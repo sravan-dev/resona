@@ -3,6 +3,7 @@
 //! and plays it into the chosen real output. Parameters are changed live with
 //! `pw-cli set-param`, so moving a slider never interrupts playback.
 
+use crate::dsp::mix_gains;
 use crate::settings::*;
 use serde_json::Value;
 use std::fs;
@@ -94,12 +95,21 @@ impl Engine {
             .collect();
         let _ = self.updates.send(format!("{{ params = [ {} ] }}", body.join(" ")));
     }
+
+    /// Something the user should know after a successful start.
+    pub fn take_warning(&mut self) -> Option<String> {
+        None
+    }
 }
 
 impl Drop for Engine {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+pub fn start_error(e: &io::Error) -> String {
+    format!("Could not start PipeWire: {e}")
 }
 
 fn runtime_dir() -> PathBuf {
@@ -127,13 +137,6 @@ pub fn has_limiter() -> bool {
             .map(PathBuf::from),
     );
     dirs.iter().any(|d| d.join(format!("{LIMITER_PLUGIN}.so")).exists())
-}
-
-/// Stereo mixer gains: (direct, inverted opposite channel, delayed opposite).
-/// Surround widens the image with mid/side: L' = M + k·S.
-fn mix_gains(s: &Settings) -> (f64, f64, f64) {
-    let k = 1.0 + 0.8 * s.fx.surround;
-    ((1.0 + k) / 2.0, (k - 1.0) / 2.0, 0.45 * s.fx.ambience)
 }
 
 fn limiter_gain(s: &Settings) -> f64 {

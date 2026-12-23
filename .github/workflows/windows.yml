@@ -1,0 +1,89 @@
+name: Windows
+
+on:
+  push:
+    branches: [main, windows]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      APO_VERSION: 1.4.2
+      APO_SHA256: 7403be7427bbe1936a40dded082829b6e217fc4f5990fee5cba501f0ae055afa
+    steps:
+      - run: git config --global core.autocrlf false
+        shell: pwsh
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libadwaita
+      - uses: actions/cache@v4
+        with:
+          path: target
+          key: windows-${{ hashFiles('Cargo.lock') }}
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Unit tests
+        run: cargo test --release --locked
+
+      # Only the test bench is used: nothing is installed on an audio device.
+      - name: Check the sound with Equalizer APO's own engine
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = "$env:RUNNER_TEMP\apo"
+          curl.exe -fsSL --retry 3 -o "$env:RUNNER_TEMP\apo.exe" "https://sourceforge.net/projects/equalizerapo/files/$env:APO_VERSION/EqualizerAPO-x64-$env:APO_VERSION.exe/download"
+          if ((Get-FileHash "$env:RUNNER_TEMP\apo.exe").Hash -ne $env:APO_SHA256) { throw 'Wrong checksum' }
+          7z x -y "-o$dir" "$env:RUNNER_TEMP\apo.exe" | Out-Null
+          New-Item HKLM:\SOFTWARE\EqualizerAPO -Force | Out-Null
+          Set-ItemProperty HKLM:\SOFTWARE\EqualizerAPO ConfigPath "$dir\config"
+          $env:RESONA_APO_BENCHMARK = "$dir\Benchmark.exe"
+          $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
+          $msys = Get-ChildItem "$env:RUNNER_TEMP\msys64\ucrt64\bin" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($msys) { $env:PATH = "$($msys.DirectoryName);$env:PATH" }
+          $test = Get-ChildItem target\release\deps\resona-*.exe | Sort-Object LastWriteTime | Select-Object -Last 1
+          & $test.FullName --ignored --nocapture
+          if ($LASTEXITCODE) { throw 'Sound check failed' }
+          Get-Content "$dir\config\config.txt"
+          if (-not (Test-Path "$dir\config\config.before-resona.txt")) { throw 'No backup of config.txt' }
+
+      - name: Bundle
+        run: ./packaging/bundle-windows.sh
+
+      # Without MSYS2 on the PATH, to prove that nothing is missing.
+      - name: Start the bundled app
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:RESONA_SNAPSHOT = "$pwd\target\windows\screenshot.png"
+          $p = Start-Process target\windows\Resona\Resona.exe -PassThru -RedirectStandardError target\windows\stderr.txt
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); Get-Content target\windows\stderr.txt; throw 'Resona did not exit' }
+          Get-Content target\windows\stderr.txt
+          if (-not (Test-Path $env:RESONA_SNAPSHOT)) { throw "No window was drawn (exit code $($p.ExitCode))" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot
+          path: target/windows/screenshot.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Resona-windows-x64
+          path: target/windows/Resona*

@@ -51,6 +51,20 @@ On other distributions, install the equivalent development packages, then run th
 
 To build the `.deb` yourself, install `dpkg-dev` and run `./packaging/build-deb.sh`.
 
+## Windows (experimental)
+
+Resona also runs on 64-bit Windows, where [Equalizer APO](https://equalizerapo.com) does the audio processing.
+
+1. Install Equalizer APO, tick your output device in its Device Selector, and restart Windows.
+2. Unzip Resona and run `Resona.exe`. Keep it in its folder, next to the files it needs.
+3. Choose the same output device in Resona and press the power button.
+
+The equalizer stays on after you close Resona, and after a restart. To stop it, turn it off with the power button.
+
+- Resona adds one line to Equalizer APO's `config.txt` and saves the original as `config.before-resona.txt`. Your own settings there are kept; only Equalizer APO's unchanged sample settings are replaced.
+- Dynamic Boost isn't available on Windows yet.
+- Apps that use ASIO or WASAPI exclusive mode bypass Equalizer APO.
+
 ## How to use
 
 1. Open **Resona Equalizer** from the app grid, or run `resona`.

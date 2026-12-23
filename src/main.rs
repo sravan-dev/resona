@@ -1,6 +1,14 @@
+// No console window next to the app on Windows.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+mod apo;
 mod dsp;
+#[cfg_attr(windows, path = "engine_windows.rs")]
 mod engine;
 mod settings;
+#[cfg_attr(windows, path = "viz_windows.rs")]
 mod viz;
 
 use adw::prelude::*;
@@ -114,7 +122,8 @@ fn main() -> glib::ExitCode {
         START_HIDDEN.store(true, Ordering::SeqCst);
     }
     let mut flags = gio::ApplicationFlags::empty();
-    if std::env::var_os("RESONA_SNAPSHOT").is_some() {
+    // Windows has no session bus to find a running instance through.
+    if cfg!(windows) || std::env::var_os("RESONA_SNAPSHOT").is_some() {
         flags |= gio::ApplicationFlags::NON_UNIQUE;
     }
     let app = adw::Application::builder().application_id(APP_ID).flags(flags).build();
@@ -250,7 +259,11 @@ fn build(app: &adw::Application) {
         scale.set_tooltip_text(Some(FX_HINTS[i]));
         if i == 3 && !limiter {
             scale.set_sensitive(false);
-            scale.set_tooltip_text(Some("Needs the limiter: sudo apt install swh-plugins"));
+            scale.set_tooltip_text(Some(if cfg!(windows) {
+                "Not available on Windows yet"
+            } else {
+                "Needs the limiter: sudo apt install swh-plugins"
+            }));
         }
         if i > 0 {
             label.set_margin_top(8);
@@ -316,7 +329,10 @@ fn build(app: &adw::Application) {
     menu.append_section(None, &presets_section);
     let options = gio::Menu::new();
     options.append(Some("Prevent Clipping"), Some("app.prevent-clipping"));
-    options.append(Some("Start on Login"), Some("app.autostart"));
+    // On Windows, Equalizer APO keeps the settings active without Resona.
+    if !cfg!(windows) {
+        options.append(Some("Start on Login"), Some("app.autostart"));
+    }
     menu.append_section(None, &options);
     let app_section = gio::Menu::new();
     app_section.append(Some("About Resona"), Some("app.about"));
@@ -542,11 +558,12 @@ fn connect_signals(ctx: &Ctx, app: &adw::Application) {
         }
     });
 
-    // Closing the window keeps the equalizer running in the background.
+    // Closing the window keeps the equalizer running in the background. On
+    // Windows it stays on without Resona, so the app can simply exit.
     let c = ctx.clone();
     ui.window.connect_close_request(move |w| {
         let mut st = c.state.borrow_mut();
-        if !st.settings.enabled {
+        if cfg!(windows) || !st.settings.enabled {
             return glib::Propagation::Proceed;
         }
         w.set_visible(false);
@@ -565,7 +582,7 @@ fn connect_signals(ctx: &Ctx, app: &adw::Application) {
     app.connect_shutdown(move |_| {
         let mut st = c.state.borrow_mut();
         st.viz.stop();
-        if st.engine.is_running() {
+        if !cfg!(windows) && st.engine.is_running() {
             let _ = st.settings.save();
             st.engine.stop();
             if let Some(t) = st.active_target.take() {
@@ -798,7 +815,7 @@ fn install_actions(ctx: &Ctx, app: &adw::Application) {
             .application_name("Resona")
             .application_icon("multimedia-equalizer")
             .version(env!("CARGO_PKG_VERSION"))
-            .comments("A system-wide equalizer and sound enhancer for PipeWire.")
+            .comments("A system-wide equalizer and sound enhancer.")
             .license_type(gtk::License::MitX11)
             .build()
             .present(Some(&c.ui.window));
@@ -839,7 +856,7 @@ fn enable(ctx: &Ctx) {
     };
     if let Err(e) = result {
         ctx.state.borrow_mut().settings.enabled = false;
-        toast(ctx, &format!("Could not start PipeWire: {e}"));
+        toast(ctx, &engine::start_error(&e));
         update_power(ctx);
         return;
     }
@@ -852,6 +869,10 @@ fn enable(ctx: &Ctx) {
         let _ = st.settings.save();
         st.generation
     };
+    let warning = ctx.state.borrow_mut().engine.take_warning();
+    if let Some(w) = warning {
+        toast(ctx, &w);
+    }
     update_power(ctx);
     start_viz(ctx);
     ctx.ui.graph.queue_draw();

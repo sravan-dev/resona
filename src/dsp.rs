@@ -87,6 +87,13 @@ pub fn peak_db(s: &Settings) -> f64 {
         .fold(f64::MIN, f64::max)
 }
 
+/// Stereo mixer gains: (direct, inverted opposite channel, delayed opposite).
+/// Surround widens the image with mid/side: L' = M + k·S.
+pub fn mix_gains(s: &Settings) -> (f64, f64, f64) {
+    let k = 1.0 + 0.8 * s.fx.surround;
+    ((1.0 + k) / 2.0, (k - 1.0) / 2.0, 0.45 * s.fx.ambience)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
