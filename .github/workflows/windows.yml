@@ -43,6 +43,20 @@ jobs:
       - name: Unit tests
         run: cargo test --release --locked
 
+      - name: Bundle
+        run: ./packaging/bundle-windows.sh
+
+      # Without MSYS2 on the PATH, to prove that nothing is missing.
+      - name: Start the bundled app
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:RESONA_SNAPSHOT = "$pwd\target\windows\screenshot.png"
+          $p = Start-Process target\windows\Resona\Resona.exe -PassThru -RedirectStandardError target\windows\stderr.txt
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); Get-Content target\windows\stderr.txt; throw 'Resona did not exit' }
+          Get-Content target\windows\stderr.txt
+          if (-not (Test-Path $env:RESONA_SNAPSHOT)) { throw "No window was drawn (exit code $($p.ExitCode))" }
+
       # Only the test bench is used: nothing is installed on an audio device.
       - name: Unpack Equalizer APO's test bench
         shell: pwsh
@@ -62,20 +76,6 @@ jobs:
           cargo test --release --locked -- --ignored --nocapture
           cat "$RESONA_APO_CONFIG/config.txt"
           test -f "$RESONA_APO_CONFIG/config.before-resona.txt"
-
-      - name: Bundle
-        run: ./packaging/bundle-windows.sh
-
-      # Without MSYS2 on the PATH, to prove that nothing is missing.
-      - name: Start the bundled app
-        shell: pwsh
-        run: |
-          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          $env:RESONA_SNAPSHOT = "$pwd\target\windows\screenshot.png"
-          $p = Start-Process target\windows\Resona\Resona.exe -PassThru -RedirectStandardError target\windows\stderr.txt
-          if (-not $p.WaitForExit(60000)) { $p.Kill(); Get-Content target\windows\stderr.txt; throw 'Resona did not exit' }
-          Get-Content target\windows\stderr.txt
-          if (-not (Test-Path $env:RESONA_SNAPSHOT)) { throw "No window was drawn (exit code $($p.ExitCode))" }
 
       - uses: actions/upload-artifact@v4
         if: always()

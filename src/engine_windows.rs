@@ -214,7 +214,21 @@ mod tests {
     const LEN: usize = 16_384;
     const GUID: &str = "{01234567-89ab-cdef-0123-456789abcdef}";
 
-    /// Send a click on the left channel through Equalizer APO's real engine.
+    /// Noise, then silence for the filters to ring out. The bench writes 16-bit
+    /// audio, so a single click would drown quiet results in rounding errors.
+    fn noise() -> Vec<i16> {
+        let mut x = 1u32;
+        (0..LEN)
+            .map(|n| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                if n < LEN * 3 / 4 { (x >> 16) as i16 / 4 } else { 0 }
+            })
+            .collect()
+    }
+
+    /// Send noise on the left channel through Equalizer APO's real engine.
     fn process(benchmark: &str, dir: &Path) -> [Vec<f64>; 2] {
         let mut wav = Vec::new();
         let data = (LEN * 4) as u32;
@@ -232,8 +246,10 @@ mod tests {
         }
         wav.extend(b"data");
         wav.extend(data.to_le_bytes());
-        wav.extend(16_384i16.to_le_bytes());
-        wav.resize(44 + data as usize, 0);
+        for v in noise() {
+            wav.extend(v.to_le_bytes());
+            wav.extend([0, 0]);
+        }
         let (input, output) = (dir.join("in.wav"), dir.join("out.wav"));
         fs::write(&input, wav).unwrap();
         let _ = fs::remove_file(&output);
@@ -249,10 +265,15 @@ mod tests {
         let start = out.windows(4).position(|w| w == b"data").unwrap() + 8;
         let mut ch = [Vec::new(), Vec::new()];
         for f in out[start..start + LEN * 4].chunks_exact(4) {
-            ch[0].push(i16::from_le_bytes([f[0], f[1]]) as f64 / 16_384.0);
-            ch[1].push(i16::from_le_bytes([f[2], f[3]]) as f64 / 16_384.0);
+            ch[0].push(i16::from_le_bytes([f[0], f[1]]) as f64);
+            ch[1].push(i16::from_le_bytes([f[2], f[3]]) as f64);
         }
         ch
+    }
+
+    fn gain_db(out: &[f64], f: f64) -> f64 {
+        let input: Vec<f64> = noise().into_iter().map(f64::from).collect();
+        level_db(out, f) - level_db(&input, f)
     }
 
     fn level_db(x: &[f64], f: f64) -> f64 {
@@ -281,14 +302,14 @@ mod tests {
         let freqs = [40.0, 100.0, 300.0, 1000.0, 3000.0, 8000.0, 15000.0];
         let check = |got: f64, want: f64, what: &str, f: f64| {
             println!("{what} {f} Hz: got {got:.2} dB, want {want:.2} dB");
-            assert!((got - want).abs() < 0.3, "{what} at {f} Hz: {got:.2} vs {want:.2}");
+            assert!((got - want).abs() < 0.1, "{what} at {f} Hz: {got:.2} vs {want:.2}");
         };
         let out = process(&benchmark, &dir);
         let (direct, cross, _) = mix_gains(&s);
         for f in freqs {
             let eq = response_db(&s, f) + s.effective_preamp();
-            check(level_db(&out[0], f), eq + 20.0 * direct.log10(), "direct", f);
-            check(level_db(&out[1], f), eq + 20.0 * cross.log10(), "surround", f);
+            check(gain_db(&out[0], f), eq + 20.0 * direct.log10(), "direct", f);
+            check(gain_db(&out[1], f), eq + 20.0 * cross.log10(), "surround", f);
         }
 
         // Live change: ambience only. 500 Hz is far below its 4.5 kHz low-pass.
@@ -297,15 +318,15 @@ mod tests {
         engine.push_controls(&s);
         let out = process(&benchmark, &dir);
         let eq = response_db(&s, 500.0) + s.effective_preamp();
-        check(level_db(&out[0], 500.0), eq, "direct", 500.0);
-        check(level_db(&out[1], 500.0), eq + 20.0 * 0.45f64.log10(), "ambience", 500.0);
-        let first = out[1].iter().position(|v| v.abs() > 1e-3).unwrap();
+        check(gain_db(&out[0], 500.0), eq, "direct", 500.0);
+        check(gain_db(&out[1], 500.0), eq + 20.0 * mix_gains(&s).2.log10(), "ambience", 500.0);
+        let first = out[1].iter().position(|v| v.abs() > 30.0).unwrap();
         assert!((910..=930).contains(&first), "ambience starts at sample {first}, not 19 ms");
 
         engine.stop();
         let out = process(&benchmark, &dir);
         for f in freqs {
-            check(level_db(&out[0], f), 0.0, "off", f);
+            check(gain_db(&out[0], f), 0.0, "off", f);
         }
     }
 }
