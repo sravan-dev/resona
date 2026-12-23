@@ -20,10 +20,21 @@
 
 - A Linux desktop using PipeWire for audio, with its command-line tools (`pipewire-bin` on Ubuntu)
 - GTK 4.12 or newer and libadwaita 1.5 or newer (Ubuntu 24.04 or newer)
-- Rust 1.92 or newer to build; if your distribution's version is older, use [rustup](https://rustup.rs)
+- To build from source: Rust 1.92 or newer; if your distribution's version is older, use [rustup](https://rustup.rs)
 - Optional: `swh-plugins`, which provides the limiter that Dynamic Boost needs
 
-## Install on Ubuntu
+## Install on Ubuntu (.deb package)
+
+For 64-bit Intel/AMD PCs (amd64) running Ubuntu 24.04 or newer:
+
+```sh
+wget https://github.com/sravan-dev/resona/releases/download/v0.1.0/resona_0.1.0_amd64.deb
+sudo apt install ./resona_0.1.0_amd64.deb
+```
+
+All versions are on the [Releases page](https://github.com/sravan-dev/resona/releases).
+
+## Build from source
 
 ```sh
 sudo apt install git build-essential pkg-config libgtk-4-dev libadwaita-1-dev pipewire-bin swh-plugins
@@ -37,6 +48,8 @@ The script builds Resona and installs it for your user in `~/.local/bin`, with a
 To try it without installing, run `cargo run --release`.
 
 On other distributions, install the equivalent development packages, then run the same script.
+
+To build the `.deb` yourself, install `dpkg-dev` and run `./packaging/build-deb.sh`.
 
 ## How to use
 
@@ -75,11 +88,13 @@ In `~/.config/resona/settings.json`.
 
 ### How do I uninstall it?
 
-Quit Resona from its menu, then run:
+Quit Resona from its menu. If you installed the `.deb`, run `sudo apt remove resona`. If you used `install.sh`, run:
 
 ```sh
 rm -f ~/.local/bin/resona ~/.local/share/applications/io.github.resona.Equalizer.desktop ~/.config/autostart/resona.desktop
 ```
+
+If you turned on Start on Login with the `.deb` version, also delete `~/.config/autostart/resona.desktop`.
 
 ## Contributing
 
