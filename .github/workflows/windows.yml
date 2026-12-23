@@ -44,7 +44,7 @@ jobs:
         run: cargo test --release --locked
 
       # Only the test bench is used: nothing is installed on an audio device.
-      - name: Check the sound with Equalizer APO's own engine
+      - name: Unpack Equalizer APO's test bench
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -54,15 +54,14 @@ jobs:
           7z x -y "-o$dir" "$env:RUNNER_TEMP\apo.exe" | Out-Null
           New-Item HKLM:\SOFTWARE\EqualizerAPO -Force | Out-Null
           Set-ItemProperty HKLM:\SOFTWARE\EqualizerAPO ConfigPath "$dir\config"
-          $env:RESONA_APO_BENCHMARK = "$dir\Benchmark.exe"
-          $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
-          $msys = Get-ChildItem "$env:RUNNER_TEMP\msys64\ucrt64\bin" -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($msys) { $env:PATH = "$($msys.DirectoryName);$env:PATH" }
-          $test = Get-ChildItem target\release\deps\resona-*.exe | Sort-Object LastWriteTime | Select-Object -Last 1
-          & $test.FullName --ignored --nocapture
-          if ($LASTEXITCODE) { throw 'Sound check failed' }
-          Get-Content "$dir\config\config.txt"
-          if (-not (Test-Path "$dir\config\config.before-resona.txt")) { throw 'No backup of config.txt' }
+          "RESONA_APO_BENCHMARK=$dir\Benchmark.exe" >> $env:GITHUB_ENV
+          "RESONA_APO_CONFIG=$dir\config" >> $env:GITHUB_ENV
+
+      - name: Check the sound with Equalizer APO's own engine
+        run: |
+          cargo test --release --locked -- --ignored --nocapture
+          cat "$RESONA_APO_CONFIG/config.txt"
+          test -f "$RESONA_APO_CONFIG/config.before-resona.txt"
 
       - name: Bundle
         run: ./packaging/bundle-windows.sh
